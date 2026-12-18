@@ -663,22 +663,12 @@ class CUDAGraphBatchDimensionBuilder:
                 )
 
         cuda_graph_batch_dimensions_list = []
-        if num_cuda_graphs is None:
-            cuda_graph_batch_dimensions_list = []
-        elif (
-            not cuda_graph_mixed_prefill_request_count
-            or cuda_graph_mixed_prefill_request_count <= 0
-            or not use_cuda_graphs_for_non_decode_steps
-        ):  # decode only
-            # Use decode-specific token counts for decode-only graphs
-            for size in cuda_graph_decode_token_counts:
-                decode_req_count = min(size // (num_speculative_tokens + 1), max_requests)
-                token_count = decode_req_count * (num_speculative_tokens + 1)
-                token_count = token_count // tp_size * tp_size
-                add_if_valid(
-                    token_count=token_count, prefill_req_count=0, decode_req_count=decode_req_count
-                )
-        else:
+        if (
+            num_cuda_graphs is not None
+            and cuda_graph_mixed_prefill_request_count
+            and cuda_graph_mixed_prefill_request_count > 0
+            and use_cuda_graphs_for_non_decode_steps
+        ):
             # Mixed prefill and decode mode.
             #
             # Mixed graphs belong to the prefill family, so key off `prefill_distribution`
@@ -740,13 +730,16 @@ class CUDAGraphBatchDimensionBuilder:
                         token_count=size, prefill_req_count=prefill_req_count, decode_req_count=0
                     )
 
-            # Create decode-only dimensions with optimized token counts
+        if cuda_graph_decode_token_counts is not None:
             for size in cuda_graph_decode_token_counts:
-                decode_req_count = min(size // (num_speculative_tokens + 1), max_requests)
-                token_count = decode_req_count * (num_speculative_tokens + 1)
-                token_count = token_count // tp_size * tp_size
+                # Round once to a whole number of TP-aligned speculative requests.
+                # Rounding only the tokens can leave too few for the request count.
+                size = min(size, cuda_graph_max_tokens_decode)
+                token_count = size // min_decode_tokens * min_decode_tokens
                 add_if_valid(
-                    token_count=token_count, prefill_req_count=0, decode_req_count=decode_req_count
+                    token_count=token_count,
+                    prefill_req_count=0,
+                    decode_req_count=token_count // spec_unit,
                 )
 
         # Remove duplicates and sort by prefill token count

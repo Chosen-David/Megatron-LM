@@ -181,6 +181,25 @@ class TestCUDAGraphTokenCountAlignment:
 class TestGenerateCUDAGraphEdgeCases:
     """Single-process tests for graph generation edge cases."""
 
+    @pytest.mark.parametrize("mixed", [False, True])
+    def test_speculative_decode_rounds_to_whole_tp_aligned_requests(self, mixed):
+        # 12 requests with 3 tokens each allow a 32-token TP-aligned bucket,
+        # but only 24 tokens fit both TP=8 and whole speculative requests.
+        graphs, _ = CUDAGraphBatchDimensionBuilder.generate_cuda_graph_batch_dimensions_list(
+            tp_size=8,
+            num_cuda_graphs=1,
+            cuda_graph_max_tokens=128,
+            cuda_graph_mixed_prefill_request_count=MIXED_PREFILL_COUNT,
+            max_requests=12,
+            max_tokens=128,
+            max_sequence_length=4096,
+            use_cuda_graphs_for_non_decode_steps=mixed,
+            num_speculative_tokens=2,
+            sizing_distribution=CudaGraphSizingDistribution.LINEAR,
+        )
+        decode = [g for g in graphs if g.prefill_req_count == 0]
+        assert [(g.token_count, g.decode_req_count) for g in decode] == [(24, 8)]
+
     def test_generate_cuda_graph_edge_cases(self):
         """Edge cases in graph generation:
         max_tokens > max_requests, small max_tokens, step_size floor, speculative decoding.
