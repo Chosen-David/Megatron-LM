@@ -1117,6 +1117,23 @@ def test_null_multimodal_tokenizer():
     assert tokenizer.image_token_index == DEFAULT_IMAGE_TOKEN_INDEX
 
 
+def test_null_multimodal_convert_tokens_to_ids():
+    """Token lists keep their shape, while a single token string returns a scalar."""
+    tokenizer = MegatronTokenizer.from_pretrained(
+        metadata_path={"library": "null-multimodal"},
+        vocab_size=10000,
+        image_token="<img>",
+        image_token_id=-7,
+    )
+
+    assert tokenizer.convert_tokens_to_ids(["1", "<img>", "22"]) == [1, -7, 22]
+    assert tokenizer.convert_tokens_to_ids(["<img>"]) == [-7]
+    assert tokenizer.convert_tokens_to_ids([]) == []
+    assert tokenizer.convert_tokens_to_ids("<img>") == -7
+    assert tokenizer.convert_tokens_to_ids("1  <img>  22") == [1, -7, 22]
+    assert tokenizer.convert_tokens_to_ids(tokenizer.detokenize([1, 22])) == [1, 22]
+
+
 def test_sft_tokenizer():
     """Test SFTTokenizer."""
     prompt_format = "nemotron-nano-v2"
